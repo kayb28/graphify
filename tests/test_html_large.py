@@ -229,3 +229,24 @@ def test_large_layout_is_deterministic_and_finite():
     for x, y in first.values():
         assert math.isfinite(x)
         assert math.isfinite(y)
+
+
+def test_large_graph_supports_pinch_zoom(tmp_path):
+    G, communities, labels = _large_graph()
+    out = tmp_path / "graph.html"
+    assert to_html(
+        G,
+        communities,
+        str(out),
+        community_labels=labels,
+        node_limit=len(G),
+    ) is True
+    html = out.read_text(encoding="utf-8")
+    # Two-pointer pinch zoom: the canvas tracks simultaneous pointers and
+    # scales around their midpoint. Wheel alone is mouse-only, and the
+    # canvas sets touch-action: none, so without this touch devices
+    # have no zoom at all.
+    assert "const pointers = new Map()" in html
+    assert "Math.hypot" in _js_function(html, "pinchFrame")
+    assert "f.dist / pinchDist" in html
+    assert "addEventListener('pointercancel'" in html

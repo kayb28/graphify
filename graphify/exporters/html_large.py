@@ -1008,22 +1008,74 @@ _LARGE_SCRIPT = r"""
     requestDraw();
   }
 
-  // Pointer / wheel interaction.
+  // Pointer / wheel interaction. One pointer pans; two pointers pinch:
+  // pan follows the midpoint and zoom anchors on it, with the same
+  // camera math as the wheel handler. Without this, touch devices have
+  // no zoom at all (wheel is mouse-only and the canvas sets
+  // touch-action: none, so the browser cannot page-zoom either).
+  const pointers = new Map();
   let dragging = false;
   let dragMoved = false;
   let lastX = 0;
   let lastY = 0;
+  let pinching = false;
+  let pinchDist = 0;
+  let pinchMidX = 0;
+  let pinchMidY = 0;
+
+  function pinchFrame() {
+    const rect = canvas.getBoundingClientRect();
+    const pair = [...pointers.values()];
+    return {
+      mx: (pair[0].x + pair[1].x) / 2 - rect.left,
+      my: (pair[0].y + pair[1].y) / 2 - rect.top,
+      dist: Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y),
+    };
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
-    dragging = true;
-    dragMoved = false;
-    lastX = e.clientX;
-    lastY = e.clientY;
+    if (pointers.size >= 2) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      pinching = true;
+      dragging = false;
+      dragMoved = true;
+      const f = pinchFrame();
+      pinchDist = f.dist;
+      pinchMidX = f.mx;
+      pinchMidY = f.my;
+    } else {
+      dragging = true;
+      dragMoved = false;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    }
   });
   canvas.addEventListener('pointermove', (e) => {
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
+    if (pointers.has(e.pointerId)) {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (pinching && pointers.size === 2) {
+      const f = pinchFrame();
+      camera.x -= (f.mx - pinchMidX) / camera.scale;
+      camera.y -= (f.my - pinchMidY) / camera.scale;
+      if (pinchDist > 0 && f.dist > 0) {
+        const beforeX = worldX(f.mx), beforeY = worldY(f.my);
+        camera.scale = clamp(camera.scale * (f.dist / pinchDist), 0.002, 24);
+        const afterX = worldX(f.mx), afterY = worldY(f.my);
+        camera.x += beforeX - afterX;
+        camera.y += beforeY - afterY;
+      }
+      pinchDist = f.dist;
+      pinchMidX = f.mx;
+      pinchMidY = f.my;
+      requestDraw();
+      return;
+    }
     if (dragging) {
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
@@ -1042,9 +1094,23 @@ _LARGE_SCRIPT = r"""
       drawOverlay();
     }
   });
-  canvas.addEventListener('pointerup', (e) => {
+  function endPointer(e, allowSelect) {
+    const wasPinching = pinching;
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinching = false;
+    if (pointers.size === 1) {
+      // One finger remains after a pinch: re-anchor the pan on it so
+      // the view does not jump, and keep the gesture from ending as
+      // a tap when that finger lifts.
+      const rest = [...pointers.values()][0];
+      lastX = rest.x;
+      lastY = rest.y;
+      dragging = true;
+      dragMoved = true;
+      return;
+    }
     dragging = false;
-    if (dragMoved) return;
+    if (!allowSelect || wasPinching || dragMoved) return;
     const rect = canvas.getBoundingClientRect();
     const i = pick(e.clientX - rect.left, e.clientY - rect.top);
     if (i >= 0) {
@@ -1052,7 +1118,9 @@ _LARGE_SCRIPT = r"""
       showInfo(i);
       drawOverlay();
     }
-  });
+  }
+  canvas.addEventListener('pointerup', (e) => endPointer(e, true));
+  canvas.addEventListener('pointercancel', (e) => endPointer(e, false));
   canvas.addEventListener('pointerleave', () => {
     if (dragging) return;
     if (hovered !== -1) { hovered = -1; drawOverlay(); }
