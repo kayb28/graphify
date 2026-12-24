@@ -606,6 +606,7 @@ def to_html(
     node_limit: int | None = None,
     learning_overlay: dict | None = None,
     show_hulls: bool | None = None,
+    summaries: dict | None = None,
 ) -> bool:
     """Generate an interactive vis.js HTML visualization of the graph.
 
@@ -705,6 +706,7 @@ def to_html(
             member_counts=member_counts,
             learning_overlay=_load_learning_overlay(output_path, learning_overlay),
             title=_html_document_title(output_path),
+            summaries=summaries,
         )
         return bool(written)
 

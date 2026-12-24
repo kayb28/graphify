@@ -4242,7 +4242,7 @@ def dispatch_command(cmd: str) -> None:
         subcmd = sys.argv[2] if len(sys.argv) > 2 else ""
         if subcmd not in ("html", "callflow-html", "obsidian", "wiki", "svg", "graphml", "neo4j", "falkordb"):
             print("Usage: graphify export <format>", file=sys.stderr)
-            print("  html      [--graph PATH] [--labels PATH] [--node-limit N] [--no-viz] [--no-hulls]", file=sys.stderr)
+            print("  html      [--graph PATH] [--labels PATH] [--node-limit N] [--no-viz] [--no-hulls] [--summaries PATH]", file=sys.stderr)
             print("  callflow-html [GRAPH|DIR] [--graph PATH] [--labels PATH] [--report PATH] [--sections PATH] [--output HTML]", file=sys.stderr)
             print("            [--lang auto|zh-CN|en] [--max-sections N] [--diagram-scale N]", file=sys.stderr)
             print("  obsidian  [--graph PATH] [--labels PATH] [--dir PATH]", file=sys.stderr)
@@ -4272,6 +4272,7 @@ def dispatch_command(cmd: str) -> None:
         callflow_max_diagram_edges = 24
         analysis_path = Path(_GRAPHIFY_OUT) / ".graphify_analysis.json"
         node_limit = 5000
+        summaries_path: Path | None = None
         no_viz = False
         no_hulls = False
         obsidian_dir = Path(_GRAPHIFY_OUT) / "obsidian"
@@ -4336,6 +4337,8 @@ def dispatch_command(cmd: str) -> None:
                 sys.exit(0)
             elif a == "--node-limit" and i + 1 < len(args):
                 node_limit = int(args[i + 1]); i += 2
+            elif a == "--summaries" and i + 1 < len(args):
+                summaries_path = Path(args[i + 1]); i += 2
             elif a == "--no-viz":
                 no_viz = True; i += 1
             elif a == "--no-hulls":
@@ -4512,6 +4515,19 @@ def dispatch_command(cmd: str) -> None:
         if labels_path.exists():
             labels = {int(k): v for k, v in json.loads(labels_path.read_text(encoding="utf-8")).items()}
 
+        # Optional plain-language node summaries (node id -> text), shown in
+        # the large viewer's info panel. Explicit --summaries wins; otherwise
+        # a summaries.json sitting next to the graph is picked up.
+        summaries: dict[str, str] = {}
+        _summaries_file = summaries_path or (graph_path.parent / "summaries.json")
+        if _summaries_file.exists():
+            try:
+                _raw_summaries = json.loads(_summaries_file.read_text(encoding="utf-8"))
+                if isinstance(_raw_summaries, dict):
+                    summaries = {str(k): str(v) for k, v in _raw_summaries.items()}
+            except (OSError, json.JSONDecodeError):
+                print(f"warning: could not read summaries file {_summaries_file}", file=sys.stderr)
+
         out_dir = graph_path.parent
 
         if subcmd == "html":
@@ -4527,7 +4543,8 @@ def dispatch_command(cmd: str) -> None:
                 _effective_node_limit = 5000 if _over_cap else node_limit
                 _to_html(G, communities, str(out_dir / "graph.html"),
                          community_labels=labels or None, node_limit=_effective_node_limit,
-                         show_hulls=_resolve_viz_show_hulls(graph_path, no_hulls=no_hulls))
+                         show_hulls=_resolve_viz_show_hulls(graph_path, no_hulls=no_hulls),
+                         summaries=summaries or None)
                 if G.number_of_nodes() <= _effective_node_limit:
                     print(f"graph.html written - open in any browser, no server needed")
                 if _over_cap:
