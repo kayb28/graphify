@@ -250,3 +250,37 @@ def test_large_graph_supports_pinch_zoom(tmp_path):
     assert "Math.hypot" in _js_function(html, "pinchFrame")
     assert "f.dist / pinchDist" in html
     assert "addEventListener('pointercancel'" in html
+
+
+def test_large_graph_embeds_node_summaries(tmp_path):
+    G, communities, labels = _large_graph()
+    out = tmp_path / "graph.html"
+    assert to_html(
+        G,
+        communities,
+        str(out),
+        community_labels=labels,
+        node_limit=len(G),
+        summaries={"n0": "La ficha de prueba.", "missing-node": "ignored"},
+    ) is True
+    html = out.read_text(encoding="utf-8")
+    meta, _payload = _meta_and_payload(html)
+    # Keyed by payload index (n0 is the first node), unknown ids dropped.
+    assert meta["summaries"] == {"0": "La ficha de prueba."}
+    assert "summaries[i]" in _js_function(html, "showInfo")
+
+
+def test_large_graph_summaries_escape_script_breakout(tmp_path):
+    G, communities, labels = _large_graph()
+    out = tmp_path / "graph.html"
+    assert to_html(
+        G,
+        communities,
+        str(out),
+        community_labels=labels,
+        node_limit=len(G),
+        summaries={"n0": "</script><script>alert(1)</script>"},
+    ) is True
+    html = out.read_text(encoding="utf-8")
+    assert "</script><script>alert(1)" not in html
+    assert "\\u003c/script>" in html

@@ -145,6 +145,7 @@ def _build_large_assets(
     community_labels: dict[Any, str] | None = None,
     member_counts: dict[Any, int] | None = None,
     learning_overlay: dict | None = None,
+    summaries: dict | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """Return ``(meta_json, payload_base64, meta)`` for the Canvas renderer."""
     node_community = _node_community_map(communities)
@@ -321,6 +322,17 @@ def _build_large_assets(
         "hyperedges": hyperedges,
         "hyperedges_omitted": hyperedges_omitted,
     }
+    if summaries:
+        # Optional plain-language node summaries (id -> text), embedded
+        # keyed by payload index so showInfo can look them up directly.
+        # Unknown ids and blank texts are dropped.
+        by_index = {
+            str(node_index[node_id]): str(text)
+            for node_id, text in summaries.items()
+            if node_id in node_index and str(text).strip()
+        }
+        if by_index:
+            meta["summaries"] = by_index
     meta_json = json.dumps(
         meta, ensure_ascii=False, separators=(",", ":")
     ).replace("<", "\\u003c")
@@ -396,6 +408,7 @@ _LARGE_SCRIPT = r"""
   if (loading) loading.textContent = 'Decoding graph payload…';
 
   const meta = JSON.parse($('graphify-meta').textContent);
+  const summaries = meta.summaries || {};
   const buffer = decodeBase64($('graphify-payload').textContent.trim());
   const head = new DataView(buffer);
   const magic = new TextDecoder().decode(new Uint8Array(buffer, 0, 4));
@@ -953,6 +966,7 @@ _LARGE_SCRIPT = r"""
       box.append(row);
     };
     add('Node:', labels[i]);
+    if (summaries[i]) add('Summary:', summaries[i]);
     add('Type:', fileTypes[fileTypeIds[i]] || 'unknown');
     add('Community:', nameByCid.get(community[i]) || 'Community ' + community[i]);
     const source = sources[sourceIds[i]] || '-';
@@ -1318,6 +1332,7 @@ def to_large_html(
     member_counts: dict[Any, int] | None = None,
     learning_overlay: dict | None = None,
     title: str | None = None,
+    summaries: dict | None = None,
 ) -> bool:
     """Write the self-contained Canvas renderer for a large graph."""
     from graphify.exporters.html import _LEGEND_ORDER_JS, _html_document_title, _html_styles
@@ -1330,6 +1345,7 @@ def to_large_html(
         community_labels=community_labels,
         member_counts=member_counts,
         learning_overlay=learning_overlay,
+        summaries=summaries,
     )
     n = meta["node_count"]
     m = meta["edge_count"]
